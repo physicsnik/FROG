@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ocean Optics USB2000+ (0x2457:0x101E) -->
+    <usb-device vendor-id="9303" product-id="4126" />
+    <!-- Common USB-to-Serial adapters for SmarAct MCS -->
+    <usb-device vendor-id="1027" /> <!-- FTDI (0x0403) -->
+    <usb-device vendor-id="4292" /> <!-- Silicon Labs CP210x (0x10C4) -->
+    <usb-device vendor-id="4362" /> <!-- MOXA (0x110A) -->
+</resources>

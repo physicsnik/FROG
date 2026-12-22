@@ -1,0 +1,11 @@
+/build/
+/.gradle/
+/app/build/
+/.idea/caches/
+/.idea/workspace.xml
+/local.properties
+.DS_Store
+*.iml
+.idea/assetVartualizers/
+.idea/codeStyles/
+.idea/inspectionProfiles/Project_Default.xml
