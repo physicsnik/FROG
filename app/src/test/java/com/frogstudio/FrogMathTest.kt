@@ -54,4 +54,30 @@ class FrogMathTest {
         assertNotNull(field[32])
         assertTrue(field[32].abs2() > 0.0)
     }
+
+    @Test
+    fun pcgpRetrievalConvergesAndCentersTrace() {
+        val (trace, dt) = FrogMath.simulate(n = 64, durationFs = 30.0, gddFs2 = 100.0, mode = FrogGeometry.SHG)
+        var field = FrogMath.initializeField(trace, "flat")
+        var err = Double.POSITIVE_INFINITY
+        repeat(25) {
+            val (nextField, error, _) = FrogMath.pcgpStep(field, trace, dt, FrogGeometry.SHG)
+            field = nextField
+            err = error
+        }
+        assertTrue("PCGP error should be < 0.08 after 25 iterations, was $err", err < 0.08)
+
+        val reconstructed = FrogMath.normalize(FrogMath.frogTrace(field, dt, FrogGeometry.SHG))
+        var maxVal = 0.0
+        var maxK = 0
+        for (d in reconstructed.indices) {
+            for (k in reconstructed[d].indices) {
+                if (reconstructed[d][k] > maxVal) {
+                    maxVal = reconstructed[d][k]
+                    maxK = k
+                }
+            }
+        }
+        assertTrue("Reconstructed peak frequency row should be centered near 32, was $maxK", kotlin.math.abs(maxK - 32) <= 2)
+    }
 }

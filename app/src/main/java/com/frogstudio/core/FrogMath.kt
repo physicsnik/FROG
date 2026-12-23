@@ -345,11 +345,12 @@ object FrogMath {
             }
             fft(sr, si, false)
             for (k in 0 until n) {
-                val amp = sqrt(max(0.0, sr[k] * sr[k] + si[k] * si[k]))
+                val idx = (k + n / 2) % n
+                val amp = sqrt(max(0.0, sr[idx] * sr[idx] + si[idx] * si[idx]))
                 val targetAmp = sqrt(max(0.0, trace[d][k])) / scale
                 val factor = if (amp > 1e-12) targetAmp / amp else 1.0
-                sr[k] *= factor
-                si[k] *= factor
+                sr[idx] *= factor
+                si[idx] *= factor
             }
             fft(sr, si, true)
             for (t in 0 until n) {
