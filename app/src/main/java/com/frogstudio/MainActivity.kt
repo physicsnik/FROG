@@ -843,13 +843,7 @@ private fun RetrievalTab(
         colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF111C33))
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Reconstructed Metrics", style = MaterialTheme.typography.titleMedium, color = Color(0xFFE8EFFF))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { vm?.exportRetrievalCsv()?.let(onCopyCsv) }) { Text("Export CSV") }
-                    Button(onClick = onExportPdf) { Text("Export PDF Report") }
-                }
-            }
+            Text("Reconstructed Metrics", style = MaterialTheme.typography.titleMedium, color = Color(0xFFE8EFFF))
 
             ResponsivePair(
                 true,
@@ -952,6 +946,30 @@ private fun RetrievalTab(
                 xMin = 1.0,
                 xMax = maxOf(2, state.errorHistory.size).toDouble()
             )
+        }
+    }
+
+    // Export Actions Card at Bottom of Retrieval Page
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF111C33))
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { vm?.exportRetrievalCsv()?.let(onCopyCsv) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Export CSV")
+            }
+            Button(
+                onClick = onExportPdf,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Export PDF Report")
+            }
         }
     }
 }
