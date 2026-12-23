@@ -701,4 +701,58 @@ object FrogMath {
         val right = r - 1 + (half - values[r - 1]) / (values[r] - values[r - 1])
         return (right - left) * dt
     }
+
+    fun temporalPhase(field: Array<Complex>): DoubleArray {
+        if (field.isEmpty()) return DoubleArray(0)
+        val phase = DoubleArray(field.size)
+        var prev = 0.0
+        for (i in field.indices) {
+            var p = atan2(field[i].im, field[i].re)
+            if (i > 0) {
+                var diff = p - prev
+                while (diff > PI) diff -= TWO_PI
+                while (diff < -PI) diff += TWO_PI
+                p = prev + diff
+            }
+            phase[i] = p
+            prev = p
+        }
+        val maxAmp = field.maxOf { it.abs() }
+        if (maxAmp > 0) {
+            for (i in field.indices) {
+                if (field[i].abs() < 0.05 * maxAmp) phase[i] = Double.NaN
+            }
+        }
+        return phase
+    }
+
+    fun spectralPhase(field: Array<Complex>): DoubleArray {
+        if (field.isEmpty()) return DoubleArray(0)
+        val n = field.size
+        val re = DoubleArray(n) { field[it].re }
+        val im = DoubleArray(n) { field[it].im }
+        fft(re, im)
+        val phase = DoubleArray(n)
+        var prev = 0.0
+        for (i in 0 until n) {
+            var p = atan2(im[i], re[i])
+            if (i > 0) {
+                var diff = p - prev
+                while (diff > PI) diff -= TWO_PI
+                while (diff < -PI) diff += TWO_PI
+                p = prev + diff
+            }
+            phase[i] = p
+            prev = p
+        }
+        val maxPower = (0 until n).maxOf { re[it] * re[it] + im[it] * im[it] }
+        if (maxPower > 0) {
+            for (i in 0 until n) {
+                val power = re[i] * re[i] + im[i] * im[i]
+                if (power < 0.03 * maxPower) phase[i] = Double.NaN
+            }
+        }
+        return phase
+    }
 }
+

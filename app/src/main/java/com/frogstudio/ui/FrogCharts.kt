@@ -4,17 +4,19 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -112,6 +114,7 @@ fun HeatmapCanvas(
         .fillMaxWidth()
         .height(220.dp)
         .background(Color(0xFF081124)),
+    colorMap: String = "jet",
     xAxisLabel: String = "Delay (fs)",
     yAxisLabel: String = "Frequency (1/fs)",
     xMin: Double = 0.0,
@@ -120,7 +123,10 @@ fun HeatmapCanvas(
     yMax: Double = ((matrix?.firstOrNull()?.size ?: 1) - 1).toDouble()
 ) {
     val density = LocalDensity.current.density
-    val bitmap = remember(matrix) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val bitmap = remember(matrix, colorMap) {
         if (matrix.isNullOrEmpty() || matrix[0].isEmpty()) return@remember null
         val nd = matrix.size
         val nf = matrix[0].size
@@ -132,7 +138,7 @@ fun HeatmapCanvas(
             val row = matrix[d]
             for (k in 0 until nf) {
                 val yIdx = nf - 1 - k
-                pixels[yIdx * nd + d] = FrogColor.argb(row[k] / denom)
+                pixels[yIdx * nd + d] = FrogColor.argb(row[k] / denom, colorMap)
             }
         }
         val bmp = android.graphics.Bitmap.createBitmap(nd, nf, android.graphics.Bitmap.Config.ARGB_8888)
@@ -140,17 +146,33 @@ fun HeatmapCanvas(
         bmp.asImageBitmap()
     }
 
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(Unit) {
+            detectTransformGestures { _, pan, zoom, _ ->
+                scale = (scale * zoom).coerceIn(1f, 5f)
+                if (scale == 1f) {
+                    panOffset = Offset.Zero
+                } else {
+                    val maxPan = 150f * (scale - 1f)
+                    panOffset = Offset(
+                        (panOffset.x + pan.x).coerceIn(-maxPan, maxPan),
+                        (panOffset.y + pan.y).coerceIn(-maxPan, maxPan)
+                    )
+                }
+            }
+        }
+    ) {
         val bounds = axisBounds(size.width, size.height, density)
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
             bitmap?.let {
+                val targetW = (bounds.right - bounds.left) * scale
+                val targetH = (bounds.bottom - bounds.top) * scale
+                val startX = bounds.left + (bounds.right - bounds.left - targetW) / 2f + panOffset.x
+                val startY = bounds.top + (bounds.bottom - bounds.top - targetH) / 2f + panOffset.y
                 drawImage(
                     image = it,
-                    dstOffset = IntOffset(bounds.left.toInt(), bounds.top.toInt()),
-                    dstSize = IntSize(
-                        (bounds.right - bounds.left).toInt().coerceAtLeast(1),
-                        (bounds.bottom - bounds.top).toInt().coerceAtLeast(1)
-                    )
+                    dstOffset = IntOffset(startX.toInt(), startY.toInt()),
+                    dstSize = IntSize(targetW.toInt().coerceAtLeast(1), targetH.toInt().coerceAtLeast(1))
                 )
             }
         }
@@ -184,6 +206,9 @@ fun ResidualHeatmapCanvas(
     yMax: Double = ((input?.firstOrNull()?.size ?: 1) - 1).toDouble()
 ) {
     val density = LocalDensity.current.density
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+
     val bitmap = remember(input, reconstructed) {
         if (input.isNullOrEmpty() || reconstructed.isNullOrEmpty() || input[0].isEmpty() || reconstructed[0].isEmpty()) return@remember null
         val rows = minOf(input.size, reconstructed.size)
@@ -194,17 +219,17 @@ fun ResidualHeatmapCanvas(
             dot += input[d][k] * reconstructed[d][k]
             denominator += reconstructed[d][k] * reconstructed[d][k]
         }
-        val scale = dot / max(denominator, 1e-12)
+        val scaleFactor = dot / max(denominator, 1e-12)
         var peak = 1e-12
         for (d in 0 until rows) for (k in 0 until cols) {
-            peak = max(peak, abs(input[d][k] - scale * reconstructed[d][k]))
+            peak = max(peak, abs(input[d][k] - scaleFactor * reconstructed[d][k]))
         }
         val pixels = IntArray(rows * cols)
         for (d in 0 until rows) {
             val inRow = input[d]
             val recRow = reconstructed[d]
             for (k in 0 until cols) {
-                val residual = ((inRow[k] - scale * recRow[k]) / peak).coerceIn(-1.0, 1.0)
+                val residual = ((inRow[k] - scaleFactor * recRow[k]) / peak).coerceIn(-1.0, 1.0)
                 val strength = abs(residual).toFloat()
                 val color = if (residual >= 0.0) {
                     android.graphics.Color.rgb(35 + (220 * strength).toInt(), 45, 70)
@@ -220,17 +245,33 @@ fun ResidualHeatmapCanvas(
         bmp.asImageBitmap()
     }
 
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier.pointerInput(Unit) {
+            detectTransformGestures { _, pan, zoom, _ ->
+                scale = (scale * zoom).coerceIn(1f, 5f)
+                if (scale == 1f) {
+                    panOffset = Offset.Zero
+                } else {
+                    val maxPan = 150f * (scale - 1f)
+                    panOffset = Offset(
+                        (panOffset.x + pan.x).coerceIn(-maxPan, maxPan),
+                        (panOffset.y + pan.y).coerceIn(-maxPan, maxPan)
+                    )
+                }
+            }
+        }
+    ) {
         val bounds = axisBounds(size.width, size.height, density)
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
             bitmap?.let {
+                val targetW = (bounds.right - bounds.left) * scale
+                val targetH = (bounds.bottom - bounds.top) * scale
+                val startX = bounds.left + (bounds.right - bounds.left - targetW) / 2f + panOffset.x
+                val startY = bounds.top + (bounds.bottom - bounds.top - targetH) / 2f + panOffset.y
                 drawImage(
                     image = it,
-                    dstOffset = IntOffset(bounds.left.toInt(), bounds.top.toInt()),
-                    dstSize = IntSize(
-                        (bounds.right - bounds.left).toInt().coerceAtLeast(1),
-                        (bounds.bottom - bounds.top).toInt().coerceAtLeast(1)
-                    )
+                    dstOffset = IntOffset(startX.toInt(), startY.toInt()),
+                    dstSize = IntSize(targetW.toInt().coerceAtLeast(1), targetH.toInt().coerceAtLeast(1))
                 )
             }
         }
@@ -258,6 +299,8 @@ fun LinePlotCanvas(
         .background(Color(0xFF081124)),
     comparisonValues: DoubleArray? = null,
     comparisonColor: Color = Color(0xFF7CE5A1),
+    phaseValues: DoubleArray? = null,
+    phaseColor: Color = Color(0xFFFFB74D),
     xAxisLabel: String = "Sample",
     yAxisLabel: String = "Intensity",
     xValues: DoubleArray? = null,
@@ -276,10 +319,15 @@ fun LinePlotCanvas(
         val horizontalMax = xMax ?: validX?.maxOrNull() ?: ((source?.size ?: 1) - 1).toDouble()
         val safeHorizontalMax = max(horizontalMax, horizontalMin + 1e-9)
 
-        fun drawSeries(series: DoubleArray, seriesColor: Color) {
+        fun drawSeries(series: DoubleArray, seriesColor: Color, isPhase: Boolean = false) {
             if (series.size < 2) return
             val path = Path()
             var hasPoint = false
+
+            val validPhase = if (isPhase) series.filter { it.isFinite() }.toDoubleArray() else DoubleArray(0)
+            val pMin = if (isPhase && validPhase.isNotEmpty()) validPhase.minOrNull() ?: -3.14 else 0.0
+            val pMax = if (isPhase && validPhase.isNotEmpty()) max(validPhase.maxOrNull() ?: 3.14, pMin + 1e-3) else 1.0
+
             series.forEachIndexed { index, value ->
                 if (!value.isFinite()) {
                     hasPoint = false
@@ -288,19 +336,24 @@ fun LinePlotCanvas(
                         horizontalMin + (safeHorizontalMax - horizontalMin) * index / (series.size - 1)
                     }
                     val xFraction = ((xValue - horizontalMin) / (safeHorizontalMax - horizontalMin)).toFloat()
-                    val yFraction = ((value - minValue) / (maxValue - minValue)).toFloat()
+                    val yFraction = if (isPhase) {
+                        ((value - pMin) / (pMax - pMin)).toFloat()
+                    } else {
+                        ((value - minValue) / (maxValue - minValue)).toFloat()
+                    }
                     val x = bounds.left + xFraction * (bounds.right - bounds.left)
                     val y = bounds.bottom - yFraction * (bounds.bottom - bounds.top)
                     if (!hasPoint) path.moveTo(x, y) else path.lineTo(x, y)
                     hasPoint = true
                 }
             }
-            drawPath(path, color = seriesColor, style = Stroke(width = 2f * density))
+            drawPath(path, color = seriesColor, style = Stroke(width = if (isPhase) 1.8f * density else 2f * density))
         }
 
         clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
             source?.let { drawSeries(it, color) }
             comparisonValues?.let { drawSeries(it, comparisonColor) }
+            phaseValues?.let { drawSeries(it, phaseColor, isPhase = true) }
         }
 
         drawCompactAxes(

@@ -28,6 +28,7 @@ import java.util.Locale
 data class FrogUiState(
     val selectedTab: Int = 0,
     val geometry: FrogGeometry = FrogGeometry.SHG,
+    val selectedColorMap: String = "jet",
     val specConnected: Boolean = false,
     val stageConnected: Boolean = false,
     val stagePositionNm: Long? = null,
@@ -102,6 +103,10 @@ class FrogViewModel(app: Application) : AndroidViewModel(app) {
     private var scanJob: Job? = null
     private var liveJob: Job? = null
     @Volatile private var stopScanRequested = false
+
+    fun setColorMap(colorMap: String) {
+        _state.value = _state.value.copy(selectedColorMap = colorMap)
+    }
 
     fun updateHardwareInputs(
         integration: String = _state.value.integrationInput,
@@ -593,6 +598,72 @@ class FrogViewModel(app: Application) : AndroidViewModel(app) {
             sb.append("$i,$t,$intensity,$phase,${field[i].re},${field[i].im}\n")
         }
         return sb.toString()
+    }
+
+    fun generatePdfReportBytes(): ByteArray {
+        val pdfDoc = android.graphics.pdf.PdfDocument()
+        val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = pdfDoc.startPage(pageInfo)
+        val canvas = page.canvas
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        paint.color = android.graphics.Color.rgb(10, 16, 32)
+        canvas.drawRect(0f, 0f, 595f, 842f, paint)
+
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = 20f
+        paint.isFakeBoldText = true
+        canvas.drawText("FROG Studio · Measurement & Reconstruction Report", 30f, 50f, paint)
+
+        paint.color = android.graphics.Color.rgb(159, 194, 255)
+        paint.textSize = 10f
+        paint.isFakeBoldText = false
+        val dateStr = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())
+        canvas.drawText("Generated on: $dateStr", 30f, 70f, paint)
+
+        paint.color = android.graphics.Color.rgb(30, 45, 80)
+        canvas.drawRect(30f, 85f, 565f, 87f, paint)
+
+        val s = _state.value
+        paint.color = android.graphics.Color.rgb(232, 239, 255)
+        paint.textSize = 13f
+        paint.isFakeBoldText = true
+        canvas.drawText("Reconstruction Summary Metrics", 30f, 110f, paint)
+
+        paint.textSize = 10f
+        paint.isFakeBoldText = false
+        val metrics = listOf(
+            "FROG Geometry: ${s.geometry.label}",
+            "Grid Size: ${s.simGridSize} × ${s.simGridSize}",
+            "Iteration: ${s.iteration} / ${s.retrievalMaxIterationsInput}",
+            "Trace Error: ${s.traceError?.let { "%.4f".format(it) } ?: "N/A"}",
+            "Pulse FWHM: ${s.retrievedFwhmFs?.let { "%.1f fs".format(it) } ?: "N/A"}",
+            "FTL FWHM: ${s.retrievedFtlFwhmFs?.let { "%.1f fs".format(it) } ?: "N/A"}",
+            "Correlation FWHM: ${s.correlationFwhmFs?.let { "%.1f fs".format(it) } ?: "N/A"}",
+            "Spectral Bandwidth: ${s.retrievedSpectrumMetrics.bandwidthNm?.let { "%.2f nm".format(it) } ?: "N/A"}",
+            "Center Wavelength: ${s.retrievedSpectrumMetrics.centerWavelengthNm?.let { "%.2f nm".format(it) } ?: "N/A"}"
+        )
+
+        metrics.forEachIndexed { i, text ->
+            val x = if (i % 2 == 0) 30f else 300f
+            val y = 130f + (i / 2) * 20f
+            canvas.drawText(text, x, y, paint)
+        }
+
+        val dispersion = s.retrievedSpectrumMetrics.dispersion
+        if (dispersion != null && dispersion.valid) {
+            paint.color = android.graphics.Color.rgb(157, 247, 217)
+            canvas.drawText(
+                "Retrieved Dispersion: GDD = ${"%.1f".format(dispersion.gddFs2)} fs²  |  TOD = ${"%.1f".format(dispersion.todFs3)} fs³  |  FOD = ${"%.1f".format(dispersion.fodFs4)} fs⁴",
+                30f, 230f, paint
+            )
+        }
+
+        pdfDoc.finishPage(page)
+        val out = java.io.ByteArrayOutputStream()
+        pdfDoc.writeTo(out)
+        pdfDoc.close()
+        return out.toByteArray()
     }
 
     private fun startScanService() {

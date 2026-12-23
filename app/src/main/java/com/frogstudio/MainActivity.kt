@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.frogstudio.core.FrogGeometry
 import com.frogstudio.core.FrogMath
 import com.frogstudio.ui.FrogUiState
@@ -38,6 +39,8 @@ import com.frogstudio.ui.FrogViewModel
 import com.frogstudio.ui.HeatmapCanvas
 import com.frogstudio.ui.LinePlotCanvas
 import com.frogstudio.ui.ResidualHeatmapCanvas
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -290,6 +293,24 @@ private fun FrogStudioContent(
                                 clipboardManager.setText(AnnotatedString(csv))
                                 Toast.makeText(context, "Retrieval pulse data CSV copied to clipboard", Toast.LENGTH_SHORT).show()
                             }
+                        },
+                        onExportPdf = {
+                            val pdfBytes = vm?.generatePdfReportBytes()
+                            if (pdfBytes != null) {
+                                try {
+                                    val file = File(context.cacheDir, "FROG_Report.pdf")
+                                    FileOutputStream(file).use { it.write(pdfBytes) }
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share FROG Lab Report"))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Report export: ${e.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     )
                     else -> HelpTab()
@@ -516,6 +537,7 @@ private fun HardwareTab(
                 HeatmapCanvas(
                     matrix = matrix,
                     modifier = Modifier.fillMaxWidth().height(if (compactPhone) 190.dp else 240.dp),
+                    colorMap = state.selectedColorMap,
                     xAxisLabel = "Delay (fs)",
                     yAxisLabel = "Wavelength (nm)",
                     xMin = xMin,
@@ -656,7 +678,24 @@ private fun SimulationTab(
                 },
                 second = { NumberInput("Material Thickness (mm)", state.simThicknessInput) { vm?.updateSimulationInputs(thickness = it) } }
             )
-            NumberInput("Noise (% of peak)", state.simNoiseInput) { vm?.updateSimulationInputs(noise = it) }
+            ResponsivePair(
+                twoColumnControls,
+                first = { NumberInput("Noise (% of peak)", state.simNoiseInput) { vm?.updateSimulationInputs(noise = it) } },
+                second = {
+                    SelectionInput(
+                        label = "Heatmap Colormap",
+                        selected = state.selectedColorMap,
+                        options = listOf(
+                            "jet" to "Jet (Rainbow)",
+                            "viridis" to "Viridis",
+                            "magma" to "Magma",
+                            "thermal" to "Thermal",
+                            "grayscale" to "Grayscale"
+                        ),
+                        onSelected = { vm?.setColorMap(it) }
+                    )
+                }
+            )
 
             Text(
                 text = "Material Dispersion GDD / TOD / FOD: ${"%.1f".format(state.simMaterialDispersion.gddFs2)} / ${"%.1f".format(state.simMaterialDispersion.todFs3)} / ${"%.1f".format(state.simMaterialDispersion.fodFs4)}",
@@ -684,6 +723,7 @@ private fun SimulationTab(
             HeatmapCanvas(
                 matrix = state.simTrace,
                 modifier = Modifier.fillMaxWidth().height(if (compactPhone) 200.dp else 280.dp),
+                colorMap = state.selectedColorMap,
                 xAxisLabel = "Delay (fs)",
                 yAxisLabel = "Relative frequency (1/fs)",
                 xMin = -(state.simGridSize / 2.0) * state.dtFs,
@@ -711,7 +751,8 @@ private fun RetrievalTab(
     vm: FrogViewModel?,
     twoColumnControls: Boolean,
     compactPhone: Boolean,
-    onCopyCsv: (String) -> Unit
+    onCopyCsv: (String) -> Unit,
+    onExportPdf: () -> Unit = {}
 ) {
     val dispersion = state.retrievedSpectrumMetrics.dispersion
     val traceSize = state.inputTrace?.size ?: 1
@@ -719,6 +760,8 @@ private fun RetrievalTab(
     val traceDelayMax = (traceSize / 2.0 - 1.0) * state.dtFs
     val traceFrequencyMin = -0.5 / state.dtFs
     val traceFrequencyMax = 0.5 / state.dtFs
+
+    val temporalPhase = state.retrievedField?.let(FrogMath::temporalPhase)
 
     // Retrieval Settings Card
     ElevatedCard(
@@ -802,7 +845,10 @@ private fun RetrievalTab(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Reconstructed Metrics", style = MaterialTheme.typography.titleMedium, color = Color(0xFFE8EFFF))
-                OutlinedButton(onClick = { vm?.exportRetrievalCsv()?.let(onCopyCsv) }) { Text("Export CSV") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { vm?.exportRetrievalCsv()?.let(onCopyCsv) }) { Text("Export CSV") }
+                    Button(onClick = onExportPdf) { Text("Export PDF Report") }
+                }
             }
 
             ResponsivePair(
@@ -841,6 +887,7 @@ private fun RetrievalTab(
             HeatmapCanvas(
                 matrix = state.inputTrace,
                 modifier = Modifier.fillMaxWidth().height(if (compactPhone) 180.dp else 240.dp),
+                colorMap = state.selectedColorMap,
                 xAxisLabel = "Delay (fs)",
                 yAxisLabel = "Relative frequency (1/fs)",
                 xMin = traceDelayMin,
@@ -853,6 +900,7 @@ private fun RetrievalTab(
             HeatmapCanvas(
                 matrix = state.reconstructedTrace,
                 modifier = Modifier.fillMaxWidth().height(if (compactPhone) 180.dp else 240.dp),
+                colorMap = state.selectedColorMap,
                 xAxisLabel = "Delay (fs)",
                 yAxisLabel = "Relative frequency (1/fs)",
                 xMin = traceDelayMin,
@@ -882,13 +930,14 @@ private fun RetrievalTab(
         colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF111C33))
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Retrieved Pulse Intensity (Blue = Actual, Green = Transform Limited)", color = Color(0xFFDBE7FA), style = MaterialTheme.typography.titleSmall)
+            Text("Retrieved Pulse Intensity & Phase $\\phi(t)$ (Blue = Actual, Green = FTL, Amber = Phase)", color = Color(0xFFDBE7FA), style = MaterialTheme.typography.titleSmall)
             LinePlotCanvas(
                 values = state.retrievedField?.map { it.abs2() }?.toDoubleArray(),
                 comparisonValues = state.retrievedField?.let(FrogMath::transformLimitedIntensity),
-                modifier = Modifier.fillMaxWidth().height(140.dp),
+                phaseValues = temporalPhase,
+                modifier = Modifier.fillMaxWidth().height(150.dp),
                 xAxisLabel = "Time (fs)",
-                yAxisLabel = "Intensity",
+                yAxisLabel = "Intensity / Phase",
                 xMin = traceDelayMin,
                 xMax = traceDelayMax
             )
