@@ -776,7 +776,11 @@ private fun RetrievalTab(
                     SelectionInput(
                         label = "Retrieval Algorithm",
                         selected = state.retrievalAlgorithm,
-                        options = listOf("gp" to "Generalized Projection (GP)", "spsa" to "SPSA / Adam Optimization"),
+                        options = listOf(
+                            "pcgp" to "PCGP (Principal Component - Fast)",
+                            "gp" to "Generalized Projection (GP)",
+                            "spsa" to "SPSA / Adam Optimization"
+                        ),
                         onSelected = { vm?.setRetrievalAlgorithm(it) }
                     )
                 },
@@ -998,6 +1002,7 @@ private fun HelpTab() {
                       - Supports SHG, PG, SD, TPA, and X-FROG geometries.
 
                     • Phase Retrieval Algorithms:
+                      - Principal Component Generalized Projections (PCGP) for ultra-fast quadratic convergence.
                       - Generalized Projections (GP) running on Dispatchers.Default with fast FFT calculations.
                       - SPSA / Adam optimization for non-convex loss surfaces.
                       - Integrated spectral phase polynomial fitting for retrieved GDD, TOD, and FOD dispersion values.

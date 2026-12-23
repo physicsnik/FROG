@@ -78,7 +78,7 @@ data class FrogUiState(
     val retrievedFtlFwhmFs: Double? = null,
     val correlationFwhmFs: Double? = null,
     val retrievedSpectrumMetrics: RetrievedSpectrumMetrics = RetrievedSpectrumMetrics(),
-    val retrievalAlgorithm: String = "gp",
+    val retrievalAlgorithm: String = "pcgp",
     val retrievalRunMode: String = "auto",
     val retrievalInitial: String = "flat",
     val retrievalThresholdInput: String = "0.0001",
@@ -483,7 +483,7 @@ class FrogViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         retrievalJob = viewModelScope.launch(Dispatchers.Default) {
-            _state.value = _state.value.copy(isRetrieving = true, statusMessage = "Running generalized-projection retrieval…")
+            _state.value = _state.value.copy(isRetrieving = true, statusMessage = "Running phase retrieval…")
             val initialField = FrogMath.initializeField(trace, s.retrievalInitial)
             val spsa = if (s.retrievalAlgorithm == "spsa") {
                 FrogMath.initializeSpsa(initialField, trace, s.dtFs, s.geometry, s.simGateWidthFs)
@@ -495,11 +495,13 @@ class FrogViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 for (iteration in 1..maxIterations) {
                     kotlinx.coroutines.yield()
-                    val (nextField, error, nextLearningRate) = if (spsa != null) {
-                        val result = FrogMath.spsaStep(spsa, trace, s.dtFs, s.geometry, s.simGateWidthFs)
-                        Triple(result.first, result.second, learningRate)
-                    } else {
-                        FrogMath.gpStep(
+                    val (nextField, error, nextLearningRate) = when (s.retrievalAlgorithm) {
+                        "pcgp" -> FrogMath.pcgpStep(field, trace, s.dtFs, s.geometry, gateWidthFs = s.simGateWidthFs)
+                        "spsa" -> {
+                            val result = FrogMath.spsaStep(spsa!!, trace, s.dtFs, s.geometry, s.simGateWidthFs)
+                            Triple(result.first, result.second, learningRate)
+                        }
+                        else -> FrogMath.gpStep(
                             field, trace, s.dtFs, s.geometry, learningRate,
                             gateWidthFs = s.simGateWidthFs
                         )

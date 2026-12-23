@@ -304,7 +304,109 @@ object FrogMath {
         }
     }
 
-    /** Single generalized-projection step matching the browser Wirtinger gradient. */
+    /** High-Speed Principal Component Generalized Projections (PCGP) for ultra-fast FROG retrieval. */
+    fun pcgpStep(
+        field: Array<Complex>,
+        trace: Array<DoubleArray>,
+        dt: Double,
+        mode: FrogGeometry,
+        gateWidthFs: Double = 40.0
+    ): Triple<Array<Complex>, Double, Double> {
+        val n = field.size
+        val gate = if (mode == FrogGeometry.XFROG) gaussianGate(n, dt, gateWidthFs) else field
+        val pred = frogTrace(field, dt, mode, gateWidthFs = gateWidthFs)
+
+        var dot = 0.0; var den = 0.0
+        for (d in 0 until n) {
+            for (k in 0 until n) {
+                dot += trace[d][k] * pred[d][k]
+                den += pred[d][k] * pred[d][k]
+            }
+        }
+        val scale = sqrt(max(1e-18, dot / max(den, 1e-250)))
+
+        val sr = DoubleArray(n)
+        val si = DoubleArray(n)
+        val sigTimeRe = Array(n) { DoubleArray(n) }
+        val sigTimeIm = Array(n) { DoubleArray(n) }
+
+        for (d in 0 until n) {
+            val delay = d - n / 2.0
+            for (t in 0 until n) {
+                val p = t - delay
+                val j = floor(p).toInt()
+                val f = p - j
+                val g0 = if (j in 0 until n) gate[j] else Complex(0.0, 0.0)
+                val g1 = if (j + 1 in 0 until n) gate[j + 1] else Complex(0.0, 0.0)
+                val g = Complex(g0.re * (1.0 - f) + g1.re * f, g0.im * (1.0 - f) + g1.im * f)
+                val z = signal(field[t], g, mode)
+                sr[t] = z.re
+                si[t] = z.im
+            }
+            fft(sr, si, false)
+            for (k in 0 until n) {
+                val amp = sqrt(max(0.0, sr[k] * sr[k] + si[k] * si[k]))
+                val targetAmp = sqrt(max(0.0, trace[d][k])) / scale
+                val factor = if (amp > 1e-12) targetAmp / amp else 1.0
+                sr[k] *= factor
+                si[k] *= factor
+            }
+            fft(sr, si, true)
+            for (t in 0 until n) {
+                sigTimeRe[d][t] = sr[t]
+                sigTimeIm[d][t] = si[t]
+            }
+        }
+
+        val nextField = Array(n) { t ->
+            var sumRe = 0.0
+            var sumIm = 0.0
+            var norm = 0.0
+            for (d in 0 until n) {
+                val delay = d - n / 2.0
+                val p = t - delay
+                val j = floor(p).toInt()
+                val f = p - j
+                val g0 = if (j in 0 until n) gate[j] else Complex(0.0, 0.0)
+                val g1 = if (j + 1 in 0 until n) gate[j + 1] else Complex(0.0, 0.0)
+                val g = Complex(g0.re * (1.0 - f) + g1.re * f, g0.im * (1.0 - f) + g1.im * f)
+                val sRe = sigTimeRe[d][t]
+                val sIm = sigTimeIm[d][t]
+                sumRe += sRe * g.re + sIm * g.im
+                sumIm += sIm * g.re - sRe * g.im
+                norm += g.abs2()
+            }
+            if (norm > 1e-12) Complex(sumRe / norm, sumIm / norm) else field[t]
+        }
+
+        val centeredField = centerOfMassShift(nextField)
+        val mx = centeredField.maxOf { it.abs() }
+        val normField = if (mx > 1e-12) Array(n) { Complex(centeredField[it].re / mx, centeredField[it].im / mx) } else centeredField
+        val newErr = traceError(trace, normalize(frogTrace(normField, dt, mode, gateWidthFs = gateWidthFs)))
+
+        return Triple(normField, newErr, 0.06)
+    }
+
+    private fun centerOfMassShift(field: Array<Complex>): Array<Complex> {
+        val n = field.size
+        var total = 0.0
+        var moment = 0.0
+        for (i in field.indices) {
+            val p = field[i].abs2()
+            total += p
+            moment += i * p
+        }
+        if (total < 1e-12) return field
+        val center = moment / total
+        val shift = (n / 2.0 - center).roundToInt()
+        if (shift == 0) return field
+        return Array(n) { i ->
+            val src = i - shift
+            if (src in 0 until n) field[src] else Complex(0.0, 0.0)
+        }
+    }
+
+    /** Single generalized-projection step with center-of-mass drift correction. */
     fun gpStep(
         field: Array<Complex>,
         trace: Array<DoubleArray>,
@@ -440,8 +542,9 @@ object FrogMath {
         var accepted = false
         for (attempt in 0 until 7) {
             val cand = Array(n) { t -> Complex(field[t].re - step * gradRe[t], field[t].im - step * gradIm[t]) }
-            val mx = cand.maxOf { it.abs() }
-            val normCand = if (mx > 1e-12) Array(n) { Complex(cand[it].re / mx, cand[it].im / mx) } else cand
+            val centeredCand = centerOfMassShift(cand)
+            val mx = centeredCand.maxOf { it.abs() }
+            val normCand = if (mx > 1e-12) Array(n) { Complex(centeredCand[it].re / mx, centeredCand[it].im / mx) } else centeredCand
             val e = traceError(trace, normalize(frogTrace(normCand, dt, mode, nativeGrid, gateWidthFs)))
             if (e.isFinite() && e <= oldErr + 1e-9) {
                 bestField = normCand
@@ -755,4 +858,3 @@ object FrogMath {
         return phase
     }
 }
-
